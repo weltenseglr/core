@@ -50,6 +50,11 @@ INFO: list[SmInfoEntityDescription] = [
         value_fn=lambda x, idx: x.coord_mode,
     ),
     SmInfoEntityDescription(
+        key="core_firmware_version",
+        translation_key="core_firmware_version",
+        value_fn=lambda x, idx: x.sw_version,
+    ),
+    SmInfoEntityDescription(
         key="firmware_channel",
         translation_key="firmware_channel",
         device_class=SensorDeviceClass.ENUM,
@@ -75,6 +80,40 @@ RADIO_INFO = SmInfoEntityDescription(
     device_class=SensorDeviceClass.ENUM,
     options=list(RADIO_MODES.values()),
     value_fn=lambda x, idx: RADIO_MODES.get(x.radios[idx].zb_type),
+)
+
+
+RADIO_OPERATING_MODES: dict[int | None, str] = {
+    0: "zigbee_coordinator",
+    1: "zigbee_router",
+    2: "thread",
+    4: "zigbee_hub",
+    5: "zwave_eu",
+    6: "zwave_us",
+    7: "zwave_anz",
+    8: "otbr",
+}
+
+RADIO_MODE = SmInfoEntityDescription(
+    key="radio_mode",
+    translation_key="radio_mode",
+    device_class=SensorDeviceClass.ENUM,
+    options=list(RADIO_OPERATING_MODES.values()),
+    value_fn=lambda x, idx: RADIO_OPERATING_MODES.get(x.radios[idx].zb_type),
+)
+
+
+RADIO_CHIP = SmInfoEntityDescription(
+    key="radio_chip",
+    translation_key="radio_chip",
+    value_fn=lambda x, idx: x.radios[idx].zb_hw,
+)
+
+
+RADIO_FIRMWARE_VERSION = SmInfoEntityDescription(
+    key="radio_firmware_version",
+    translation_key="radio_firmware_version",
+    value_fn=lambda x, idx: x.radios[idx].zb_version,
 )
 
 
@@ -152,6 +191,22 @@ UPTIME: list[SmSensorEntityDescription] = [
     ),
 ]
 
+SOCKET_UPTIME_2 = SmSensorEntityDescription(
+    key="socket_uptime_2",
+    translation_key="radio_socket_uptime",
+    device_class=SensorDeviceClass.TIMESTAMP,
+    entity_registry_enabled_default=False,
+    value_fn=lambda x: x.socket_uptime2,
+)
+
+OTBR_UPTIME = SmSensorEntityDescription(
+    key="otbr_uptime",
+    translation_key="otbr_uptime",
+    device_class=SensorDeviceClass.TIMESTAMP,
+    entity_registry_enabled_default=False,
+    value_fn=lambda x: x.otbr_uptime,
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -173,11 +228,22 @@ async def async_setup_entry(
         for idx, _ in enumerate(coordinator.data.info.radios)
     )
 
+    entities.extend(
+        SmInfoSensorEntity(coordinator, description, idx)
+        for idx, _ in enumerate(coordinator.data.info.radios)
+        for description in (RADIO_MODE, RADIO_CHIP, RADIO_FIRMWARE_VERSION)
+    )
+    if len(coordinator.data.info.radios) > 1:
+        entities.append(SmUptimeSensorEntity(coordinator, SOCKET_UPTIME_2))
+
     if coordinator.data.sensors.zb_temp2 is not None:
         entities.append(SmSensorEntity(coordinator, EXTRA_SENSOR))
 
     if coordinator.data.info.u_device:
         entities.append(SmSensorEntity(coordinator, PSRAM_SENSOR))
+
+    if any(radio.zb_type == 8 for radio in coordinator.data.info.radios):
+        entities.append(SmUptimeSensorEntity(coordinator, OTBR_UPTIME))
 
     async_add_entities(entities)
 
@@ -207,7 +273,13 @@ class SmSensorEntity(SmEntity, SensorEntity):
                 "zigbee_temperature": ("radio_temperature", 0),
                 "zigbee_temperature_2": ("radio_temperature", 1),
                 "socket_uptime": ("radio_socket_uptime", 0),
+                "socket_uptime_2": ("radio_socket_uptime", 1),
             }
+            if len(radios) > 1 and description.key == "otbr_uptime":
+                labels["otbr_uptime"] = (
+                    "radio_otbr_uptime",
+                    next(idx for idx, radio in enumerate(radios) if radio.zb_type == 8),
+                )
             if label := labels.get(description.key):
                 self._attr_translation_key, idx = label
                 self._attr_translation_placeholders = {"radio": str(idx + 1)}
@@ -239,8 +311,15 @@ class SmInfoSensorEntity(SmEntity, SensorEntity):
         self.idx = idx
         sensor = f"_{idx}" if idx else ""
         self._attr_unique_id = f"{coordinator.unique_id}_{description.key}{sensor}"
-        if len(coordinator.data.info.radios) > 1 and description.key == "zigbee_type":
-            self._attr_translation_key = "radio_type"
+        if description.key in {
+            "radio_mode",
+            "radio_chip",
+            "radio_firmware_version",
+        } or (
+            len(coordinator.data.info.radios) > 1 and description.key == "zigbee_type"
+        ):
+            if description.key == "zigbee_type":
+                self._attr_translation_key = "radio_type"
             self._attr_translation_placeholders = {"radio": str(idx + 1)}
         elif description.key == "zigbee_type" and (
             coordinator.data.info.radios[idx].zb_type in ZWAVE_TYPES

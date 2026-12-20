@@ -110,6 +110,9 @@
       }
     },
     "sensor": {
+      "core_firmware_version": {
+        "name": "Core firmware version"
+      },
       "core_temperature": {
         "name": "Core chip temp"
       },
@@ -134,8 +137,33 @@
       "fs_usage": {
         "name": "Filesystem usage"
       },
+      "otbr_uptime": {
+        "name": "Thread border router uptime"
+      },
       "psram_usage": {
         "name": "PSRAM usage"
+      },
+      "radio_chip": {
+        "name": "Radio {radio} chip"
+      },
+      "radio_firmware_version": {
+        "name": "Radio {radio} firmware version"
+      },
+      "radio_mode": {
+        "name": "Radio {radio} mode",
+        "state": {
+          "otbr": "OTBR",
+          "thread": "Thread radio",
+          "zigbee_coordinator": "Zigbee coordinator",
+          "zigbee_hub": "Zigbee hub",
+          "zigbee_router": "Zigbee router",
+          "zwave_anz": "Z-Wave ANZ",
+          "zwave_eu": "Z-Wave EU",
+          "zwave_us": "Z-Wave US"
+        }
+      },
+      "radio_otbr_uptime": {
+        "name": "Radio {radio} Thread border router uptime"
       },
       "radio_socket_uptime": {
         "name": "Radio {radio} socket uptime"
