@@ -418,3 +418,93 @@ async def test_single_radio_type_name_stays_stable_on_mode_change(
     assert state.name == "Mock Title Radio 1 type"
     assert state.state == "coordinator"
     assert entity_registry.async_get(entry.entity_id).unique_id == entry.unique_id
+
+
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+@pytest.mark.freeze_time("2024-07-01 00:00:00+00:00")
+async def test_radio_diagnostics_follow_reported_radios_and_supported_fields(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_smlight_client: MagicMock,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Use each reported radio and create uptime entities only for library fields."""
+    mock_smlight_client.get_info.side_effect = None
+    mock_smlight_client.get_info.return_value = Info(
+        MAC="AA:BB:CC:DD:EE:FF",
+        u_device=True,
+        radios=[
+            Radio(
+                chip_index=idx,
+                zb_type=0,
+                zb_hw=f"chip-{idx}",
+                zb_version=f"2024010{idx + 1}",
+            )
+            for idx in range(4)
+        ],
+    )
+    mock_smlight_client.get_sensors.return_value = Sensors(
+        socket_uptime=60, socket_uptime2=120, socket_uptime3=180
+    )
+    existing = entity_registry.async_get_or_create(
+        SENSOR_DOMAIN,
+        DOMAIN,
+        "aa:bb:cc:dd:ee:ff_socket_uptime_2",
+        suggested_object_id="existing_socket_uptime",
+    )
+    await setup_integration(hass, mock_config_entry)
+
+    for idx in range(4):
+        number = idx + 1
+        assert (
+            hass.states.get(f"sensor.mock_title_radio_{number}_type").state
+            == "coordinator"
+        )
+        assert (
+            hass.states.get(f"sensor.mock_title_radio_{number}_chip").state
+            == f"chip-{idx}"
+        )
+        assert (
+            hass.states.get(f"sensor.mock_title_radio_{number}_firmware_version").state
+            == f"2024010{number}"
+        )
+    assert hass.states.get(existing.entity_id).state == "2024-06-30T23:58:00+00:00"
+    assert (
+        hass.states.get(existing.entity_id).name == "Mock Title Radio 2 socket uptime"
+    )
+    assert (
+        hass.states.get("sensor.mock_title_radio_3_socket_uptime").state
+        == "2024-06-30T23:57:00+00:00"
+    )
+    assert (
+        entity_registry.async_get_entity_id(
+            SENSOR_DOMAIN, DOMAIN, "aa:bb:cc:dd:ee:ff_socket_uptime_4"
+        )
+        is None
+    )
+
+
+async def test_third_socket_uptime_is_disabled_by_default(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_smlight_client: MagicMock,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Register supported uptime fields even if the socket is disconnected."""
+    mock_smlight_client.get_info.side_effect = None
+    mock_smlight_client.get_info.return_value = Info(
+        MAC="AA:BB:CC:DD:EE:FF",
+        u_device=True,
+        radios=[Radio(chip_index=idx, zb_type=0) for idx in range(3)],
+    )
+    mock_smlight_client.get_sensors.return_value = Sensors(socket_uptime3=0)
+    await setup_integration(hass, mock_config_entry)
+    entity_id = entity_registry.async_get_entity_id(
+        SENSOR_DOMAIN, DOMAIN, "aa:bb:cc:dd:ee:ff_socket_uptime_3"
+    )
+    assert entity_id is not None
+    assert (
+        entity_registry.async_get(entity_id).disabled_by
+        is er.RegistryEntryDisabler.INTEGRATION
+    )
+    assert hass.states.get(entity_id) is None

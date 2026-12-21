@@ -1213,3 +1213,34 @@ async def test_single_radio_firmware_label_stays_neutral_on_mode_change(
     assert state.name == "Mock Title Radio 1 firmware"
     assert state.attributes[UpdateEntityStateAttribute.INSTALLED_VERSION] == "20261219"
     assert entity_registry.async_get(entry.entity_id).unique_id == entry.unique_id
+
+
+async def test_firmware_entities_follow_reported_radio_count(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_smlight_client: MagicMock,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Keep the firmware entity and installed version tied to each radio."""
+    mock_smlight_client.get_info.side_effect = None
+    mock_smlight_client.get_info.return_value = Info(
+        MAC="AA:BB:CC:DD:EE:FF",
+        u_device=True,
+        radios=[
+            Radio(chip_index=idx, zb_type=0, zb_version=f"2024010{idx + 1}")
+            for idx in range(4)
+        ],
+    )
+    await setup_integration(hass, mock_config_entry)
+    for idx in range(4):
+        suffix = f"_{idx}" if idx else ""
+        entity_id = entity_registry.async_get_entity_id(
+            UPDATE_DOMAIN, DOMAIN, f"aa:bb:cc:dd:ee:ff-zigbee_update{suffix}"
+        )
+        assert entity_id is not None
+        state = hass.states.get(entity_id)
+        assert state.name == f"Mock Title Radio {idx + 1} firmware"
+        assert (
+            state.attributes[UpdateEntityStateAttribute.INSTALLED_VERSION]
+            == f"2024010{idx + 1}"
+        )

@@ -321,3 +321,37 @@ async def test_single_non_zigbee_radio_buttons(
     await setup_integration(hass, mock_config_entry)
     assert hass.states.get(restart.entity_id).name == "Mock Title Radio 1 restart"
     assert hass.states.get("button.mock_title_radio_1_flash_mode") is not None
+
+
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+async def test_u_device_buttons_follow_reported_radio_count(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_smlight_client: MagicMock,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Use each radio index rather than assuming a maximum radio count."""
+    mock_smlight_client.get_info.side_effect = None
+    mock_smlight_client.get_info.return_value = Info(
+        MAC="AA:BB:CC:DD:EE:FF",
+        u_device=True,
+        radios=[Radio(chip_index=idx, zb_type=0) for idx in range(4)],
+    )
+    await setup_integration(hass, mock_config_entry)
+    for idx in range(4):
+        suffix = f"_{idx}" if idx else ""
+        entity_id = entity_registry.async_get_entity_id(
+            BUTTON_DOMAIN, DOMAIN, f"aa:bb:cc:dd:ee:ff-zigbee_restart{suffix}"
+        )
+        assert entity_id is not None
+        assert hass.states.get(entity_id).name == f"Mock Title Radio {idx + 1} restart"
+        await hass.services.async_call(
+            BUTTON_DOMAIN,
+            ButtonService.PRESS,
+            {TargetKey.ENTITY_ID: entity_id},
+            blocking=True,
+        )
+    assert [
+        call.kwargs["idx"]
+        for call in mock_smlight_client.cmds.zb_restart.call_args_list
+    ] == [0, 1, 2, 3]

@@ -1,9 +1,10 @@
 """Support for SLZB-06 sensors."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import datetime, timedelta
 from itertools import chain
+from operator import attrgetter
 from typing import override
 
 from pysmlight import Info, Sensors
@@ -191,14 +192,6 @@ UPTIME: list[SmSensorEntityDescription] = [
     ),
 ]
 
-SOCKET_UPTIME_2 = SmSensorEntityDescription(
-    key="socket_uptime_2",
-    translation_key="radio_socket_uptime",
-    device_class=SensorDeviceClass.TIMESTAMP,
-    entity_registry_enabled_default=False,
-    value_fn=lambda x: x.socket_uptime2,
-)
-
 OTBR_UPTIME = SmSensorEntityDescription(
     key="otbr_uptime",
     translation_key="otbr_uptime",
@@ -233,8 +226,23 @@ async def async_setup_entry(
         for idx, _ in enumerate(coordinator.data.info.radios)
         for description in (RADIO_MODE, RADIO_CHIP, RADIO_FIRMWARE_VERSION)
     )
-    if len(coordinator.data.info.radios) > 1:
-        entities.append(SmUptimeSensorEntity(coordinator, SOCKET_UPTIME_2))
+    sensor_fields = {field.name for field in fields(Sensors)}
+    for idx in range(1, len(coordinator.data.info.radios)):
+        field_name = f"socket_uptime{idx + 1}"
+        if field_name not in sensor_fields:
+            continue
+        entities.append(
+            SmUptimeSensorEntity(
+                coordinator,
+                SmSensorEntityDescription(
+                    key=f"socket_uptime_{idx + 1}",
+                    translation_key="radio_socket_uptime",
+                    device_class=SensorDeviceClass.TIMESTAMP,
+                    entity_registry_enabled_default=False,
+                    value_fn=attrgetter(field_name),
+                ),
+            )
+        )
 
     if coordinator.data.sensors.zb_temp2 is not None:
         entities.append(SmSensorEntity(coordinator, EXTRA_SENSOR))
@@ -273,8 +281,11 @@ class SmSensorEntity(SmEntity, SensorEntity):
                 "zigbee_temperature": ("radio_temperature", 0),
                 "zigbee_temperature_2": ("radio_temperature", 1),
                 "socket_uptime": ("radio_socket_uptime", 0),
-                "socket_uptime_2": ("radio_socket_uptime", 1),
             }
+            if description.translation_key == "radio_socket_uptime":
+                self._attr_translation_placeholders = {
+                    "radio": description.key.removeprefix("socket_uptime_")
+                }
             if len(radios) > 1 and description.key == "otbr_uptime":
                 labels["otbr_uptime"] = (
                     "radio_otbr_uptime",
