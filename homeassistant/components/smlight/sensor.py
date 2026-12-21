@@ -80,7 +80,9 @@ RADIO_INFO = SmInfoEntityDescription(
     translation_key="radio_type",
     device_class=SensorDeviceClass.ENUM,
     options=list(RADIO_MODES.values()),
-    value_fn=lambda x, idx: RADIO_MODES.get(x.radios[idx].zb_type),
+    value_fn=lambda x, idx: (
+        RADIO_MODES.get(x.radios[idx].zb_type) if idx < len(x.radios) else None
+    ),
 )
 
 
@@ -130,7 +132,8 @@ SENSORS: list[SmSensorEntityDescription] = [
     ),
     SmSensorEntityDescription(
         key="zigbee_temperature",
-        translation_key="zigbee_temperature",
+        translation_key="radio_temperature",
+        translation_placeholders={"radio": "1"},
         device_class=SensorDeviceClass.TEMPERATURE,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         state_class=SensorStateClass.MEASUREMENT,
@@ -158,7 +161,8 @@ SENSORS: list[SmSensorEntityDescription] = [
 
 EXTRA_SENSOR = SmSensorEntityDescription(
     key="zigbee_temperature_2",
-    translation_key="zigbee_temperature",
+    translation_key="radio_temperature",
+    translation_placeholders={"radio": "2"},
     device_class=SensorDeviceClass.TEMPERATURE,
     native_unit_of_measurement=UnitOfTemperature.CELSIUS,
     state_class=SensorStateClass.MEASUREMENT,
@@ -185,7 +189,8 @@ UPTIME: list[SmSensorEntityDescription] = [
     ),
     SmSensorEntityDescription(
         key="socket_uptime",
-        translation_key="socket_uptime",
+        translation_key="radio_socket_uptime",
+        translation_placeholders={"radio": "1"},
         device_class=SensorDeviceClass.TIMESTAMP,
         entity_registry_enabled_default=False,
         value_fn=lambda x: x.socket_uptime,
@@ -273,24 +278,21 @@ class SmSensorEntity(SmEntity, SensorEntity):
 
         self.entity_description = description
         self._attr_unique_id = f"{coordinator.unique_id}_{description.key}"
-        radios = coordinator.data.info.radios
-        labels = {
-            "zigbee_temperature": ("radio_temperature", 0),
-            "zigbee_temperature_2": ("radio_temperature", 1),
-            "socket_uptime": ("radio_socket_uptime", 0),
-        }
-        if description.translation_key == "radio_socket_uptime":
+        if description.key.startswith("socket_uptime_"):
             self._attr_translation_placeholders = {
                 "radio": description.key.removeprefix("socket_uptime_")
             }
-        if len(radios) > 1 and description.key == "otbr_uptime":
-            labels["otbr_uptime"] = (
-                "radio_otbr_uptime",
-                next(idx for idx, radio in enumerate(radios) if radio.zb_type == 8),
-            )
-        if label := labels.get(description.key):
-            self._attr_translation_key, idx = label
-            self._attr_translation_placeholders = {"radio": str(idx + 1)}
+        elif description.key == "otbr_uptime" and len(coordinator.data.info.radios) > 1:
+            self._attr_translation_key = "radio_otbr_uptime"
+            self._attr_translation_placeholders = {
+                "radio": str(
+                    next(
+                        idx + 1
+                        for idx, radio in enumerate(coordinator.data.info.radios)
+                        if radio.zb_type == 8
+                    )
+                )
+            }
 
     @property
     @override
