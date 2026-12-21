@@ -21,7 +21,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.util.dt import utcnow
 
-from .const import THREAD_TYPES, UPTIME_DEVIATION, ZWAVE_TYPES
+from .const import UPTIME_DEVIATION
 from .coordinator import SmConfigEntry, SmDataUpdateCoordinator
 from .entity import SmEntity
 
@@ -274,26 +274,23 @@ class SmSensorEntity(SmEntity, SensorEntity):
         self.entity_description = description
         self._attr_unique_id = f"{coordinator.unique_id}_{description.key}"
         radios = coordinator.data.info.radios
-        if len(radios) > 1 or (
-            radios and radios[0].zb_type in (*THREAD_TYPES, *ZWAVE_TYPES)
-        ):
-            labels = {
-                "zigbee_temperature": ("radio_temperature", 0),
-                "zigbee_temperature_2": ("radio_temperature", 1),
-                "socket_uptime": ("radio_socket_uptime", 0),
+        labels = {
+            "zigbee_temperature": ("radio_temperature", 0),
+            "zigbee_temperature_2": ("radio_temperature", 1),
+            "socket_uptime": ("radio_socket_uptime", 0),
+        }
+        if description.translation_key == "radio_socket_uptime":
+            self._attr_translation_placeholders = {
+                "radio": description.key.removeprefix("socket_uptime_")
             }
-            if description.translation_key == "radio_socket_uptime":
-                self._attr_translation_placeholders = {
-                    "radio": description.key.removeprefix("socket_uptime_")
-                }
-            if len(radios) > 1 and description.key == "otbr_uptime":
-                labels["otbr_uptime"] = (
-                    "radio_otbr_uptime",
-                    next(idx for idx, radio in enumerate(radios) if radio.zb_type == 8),
-                )
-            if label := labels.get(description.key):
-                self._attr_translation_key, idx = label
-                self._attr_translation_placeholders = {"radio": str(idx + 1)}
+        if len(radios) > 1 and description.key == "otbr_uptime":
+            labels["otbr_uptime"] = (
+                "radio_otbr_uptime",
+                next(idx for idx, radio in enumerate(radios) if radio.zb_type == 8),
+            )
+        if label := labels.get(description.key):
+            self._attr_translation_key, idx = label
+            self._attr_translation_placeholders = {"radio": str(idx + 1)}
 
     @property
     @override
