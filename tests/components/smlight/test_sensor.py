@@ -2,7 +2,7 @@
 
 from unittest.mock import MagicMock
 
-from pysmlight import Info, Sensors
+from pysmlight import Info, Radio, Sensors
 import pytest
 from pytest_homeassistant.common import MockConfigEntry, snapshot_platform
 from syrupy.assertion import SnapshotAssertion
@@ -108,6 +108,58 @@ async def test_zigbee_type_sensors(
 
     # Radio 3 is Z-Wave, so no Zigbee-type sensor should be created
     assert hass.states.get("sensor.mock_title_zigbee_type_3") is None
+
+
+@pytest.mark.parametrize(
+    ("radio_type", "expected"),
+    [
+        (0, "coordinator"),
+        (1, "router"),
+        (2, "thread"),
+        (8, "thread"),
+        (99, STATE_UNKNOWN),
+    ],
+)
+async def test_zigbee_type_with_otbr(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_smlight_client: MagicMock,
+    radio_type: int,
+    expected: str,
+) -> None:
+    """Report an on-device Thread border router as Thread."""
+    mock_smlight_client.get_info.side_effect = None
+    mock_smlight_client.get_info.return_value = Info(
+        MAC="AA:BB:CC:DD:EE:FF", radios=[Radio(chip_index=0, zb_type=radio_type)]
+    )
+    await setup_integration(hass, mock_config_entry)
+
+    assert hass.states.get("sensor.mock_title_zigbee_type").state == expected
+
+
+async def test_zigbee_type_with_otbr_on_second_radio(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_smlight_client: MagicMock,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Keep the coordinator and OTBR states associated with their radio IDs."""
+    mock_smlight_client.get_info.side_effect = None
+    mock_smlight_client.get_info.return_value = Info(
+        MAC="AA:BB:CC:DD:EE:FF",
+        radios=[Radio(chip_index=0, zb_type=0), Radio(chip_index=1, zb_type=8)],
+    )
+    await setup_integration(hass, mock_config_entry)
+
+    for unique_id, expected in (
+        ("aa:bb:cc:dd:ee:ff_zigbee_type", "coordinator"),
+        ("aa:bb:cc:dd:ee:ff_zigbee_type_1", "thread"),
+    ):
+        entity_id = entity_registry.async_get_entity_id(
+            SENSOR_DOMAIN, DOMAIN, unique_id
+        )
+        assert entity_id is not None
+        assert hass.states.get(entity_id).state == expected
 
 
 @pytest.mark.usefixtures("entity_registry_enabled_by_default")
