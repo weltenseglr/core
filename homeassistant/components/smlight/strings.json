@@ -141,8 +141,13 @@
         "name": "Zigbee type",
         "state": {
           "coordinator": "Coordinator",
+          "otbr": "Thread border router",
           "router": "Router",
-          "thread": "Thread"
+          "thread": "Thread",
+          "zhub": "Zigbee hub",
+          "zwave_anz": "Z-Wave ANZ",
+          "zwave_eu": "Z-Wave EU",
+          "zwave_us": "Z-Wave US"
         }
       }
     },

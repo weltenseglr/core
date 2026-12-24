@@ -7,6 +7,7 @@ from itertools import chain
 from typing import override
 
 from pysmlight import Info, Sensors
+from pysmlight.const import ZB_TYPES
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -58,12 +59,18 @@ INFO: list[SmInfoEntityDescription] = [
     ),
 ]
 
+RADIO_TYPES: dict[int | None, str] = {
+    key: value.lower().replace("-", "_")
+    for key, value in ZB_TYPES.items()
+    if value.lower() != "unknown"
+}
+
 RADIO_INFO = SmInfoEntityDescription(
     key="zigbee_type",
     translation_key="zigbee_type",
     device_class=SensorDeviceClass.ENUM,
-    options=["coordinator", "router", "thread"],
-    value_fn=lambda x, idx: x.radios[idx].zb_type,
+    options=list(RADIO_TYPES.values()),
+    value_fn=lambda x, idx: RADIO_TYPES.get(x.radios[idx].zb_type),
 )
 
 
